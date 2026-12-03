@@ -66,8 +66,9 @@ fun UUIDEditDialog(
     }
 }
 
+// Odysseus fork: no upstream app names; upstream: "...require the VACA and View Assist entries to be deleted and readded."
 private const val UUID_CHANGE_WARNING =
-    "WARNING: Changing the UUID will unpair the device and require the VACA and View Assist entries to be deleted and readded."
+    "WARNING: Changing the UUID will unpair the device. Its entries in Home Assistant must then be deleted and added again."
 
 @Composable
 fun UUIDEditDialogContent(

@@ -55,7 +55,7 @@ class VACAApplication: Application(), CameraXConfig.Provider {
         // Create the notification channel (required for Android 8.0 and above)
         val channel = NotificationChannel(
             "VACAForegroundServiceChannelId",
-            "VACA Foreground Service Channel",
+            getString(R.string.service_notification_channel_name), // Odysseus fork: the app's name; upstream: "VACA Foreground Service Channel"
             NotificationManager.IMPORTANCE_LOW
         )
         // service provided by Android Operating system to show notification outside of our app

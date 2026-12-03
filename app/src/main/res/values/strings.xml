@@ -4,9 +4,9 @@
     <string name="audio_playback_attribution">"This app plays audio"</string>
     <string name="empty" />
 
-    <string name="service_notification_channel_name">View Assist</string>
-    <string name="service_notification_channel_description">View Assist Running…</string>
-    <string name="service_notification_title">View Assist Companion App</string>
+    <string name="service_notification_channel_name">Odysseus Echo</string> <!-- Odysseus fork; upstream: View Assist -->
+    <string name="service_notification_channel_description">Odysseus Echo running…</string> <!-- Odysseus fork; upstream: View Assist Running… -->
+    <string name="service_notification_title">Odysseus Echo</string> <!-- Odysseus fork; upstream: View Assist Companion App -->
     <string name="service_notification_message">Background services running…</string>
 
     <string name="dialog_title_ssl_error">SSL Certificate Error</string>

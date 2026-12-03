@@ -213,7 +213,7 @@ class MainActivity : AppCompatActivity(), EventListener, ComponentCallbacks2 {
                                 initText = defaultId,
                                 confirmText = "Continue",
                                 dismissText = null,
-                                title = "Welcome to VACA",
+                                title = "Welcome to Odysseus Echo", // Odysseus fork; upstream: "Welcome to VACA"
                                 message = "Set a unique ID for this device. It is used to identify it in Home Assistant.",
                                 dismissible = false,
                             )

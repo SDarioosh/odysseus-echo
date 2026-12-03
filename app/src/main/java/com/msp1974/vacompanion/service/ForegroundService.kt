@@ -93,7 +93,7 @@ class VAForegroundService @Inject constructor() : LifecycleService(), EventListe
                 val notification =
                     NotificationCompat.Builder(this, "VACAForegroundServiceChannelId")
                         .setSmallIcon(R.drawable.odysseus_notification) // Odysseus fork: the sailboat; upstream: R.mipmap.ic_launcher
-                        .setContentTitle("View Assist Companion App")
+                        .setContentTitle(getString(R.string.service_notification_title)) // Odysseus fork: the app's name; upstream: "View Assist Companion App"
                         .setContentText("Service is running")
                         .apply {
                             if (isHomeApp()) {

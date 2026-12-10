@@ -584,7 +584,7 @@ class VacaUdpBroadcast(
                 val payload = payload(type, data)
                 val socket = sendSocket ?: DatagramSocket().apply { broadcast = true }.also { sendSocket = it }
                 transmit(socket, payload, to)
-                if (type != VacaBroadcastType.MASTER_HEARTBEAT) Timber.d("VacaUdpBroadcast: sent $type${to?.let { " to ${it.hostAddress}" } ?: ""}")
+                // if (type != VacaBroadcastType.MASTER_HEARTBEAT) Timber.d("VacaUdpBroadcast: sent $type${to?.let { " to ${it.hostAddress}" } ?: ""}")
             } catch (e: Exception) {
                 Timber.e("VacaUdpBroadcast: send failed: ${e.message}")
             }
@@ -650,7 +650,7 @@ class VacaUdpBroadcast(
         peerAddresses[message.senderId] = message.sourceAddress
         if (message.senderId == masterId) lastMasterSeen = SystemClock.elapsedRealtime()
         if (isMaster) updateWifiNeed()
-        if (message.type != VacaBroadcastType.MASTER_HEARTBEAT) Timber.d("VacaUdpBroadcast: received ${message.type} from ${message.senderId}")
+        //if (message.type != VacaBroadcastType.MASTER_HEARTBEAT) Timber.d("VacaUdpBroadcast: received ${message.type} from ${message.senderId}")
         handlers[message.type]?.forEach {
             try {
                 it(message)

@@ -6,7 +6,7 @@ A new Echo is set up with one QR code. You type nothing on the Echo.
 
 - In Odysseus: Settings → Integrations → Voice assistant → **Set up Home Assistant**. Odysseus
   then knows the Home Assistant address and hands it to each Echo.
-- Home Assistant has the View Assist Companion App integration (v0.14.0) installed.
+- Home Assistant has the View Assist Companion App integration (v0.14.1) installed.
 - The phone reaches the Echo on the same Wi-Fi or over Tailscale. Home Assistant reaches the
   Echo on port 10800 the same way.
 

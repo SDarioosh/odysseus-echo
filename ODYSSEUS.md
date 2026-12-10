@@ -12,18 +12,16 @@ stays as close to upstream as possible, so new VACA releases can be rebased onto
 
 ## Base
 
-- Branch `odysseus`, rebased onto upstream `dev` at `5b42d23` (2026-10-31: 0.14.0 plus the
-  post-release speech-buffering and wake-word race fixes). The 0.14.0 release itself clipped
-  the start of a command and lost back-to-back requests with Home Assistant 2026.11 (seen on
-  the Echo Show; see [docs/odysseus/history.md](docs/odysseus/history.md)). Use the HA integration **v0.14.0** (its
-  only later change is a translation). The fork on the 0.14.0 release is kept on branch
+- Branch `odysseus`, upstream `dev` merged in up to `c9fc3b12` (2026-11-30: 0.14.1 plus later
+  fixes). Upstream is `msp1974/ViewAssistCompanionApp` (the app; the HA integration is in
+  `msp1974/ViewAssist_Companion_App`, a different repo with a different history). Use the HA
+  integration **v0.14.1**: it asks the app for at least 0.14.1 (`MIN_APK_VERSION`), and the
+  fork's `versionName` has to be at or above that or the Echo shows "Incompatible version. In
+  app update not available" (the fork has no in-app GitHub updates to offer one). The merge
+  took upstream's own copies of the light sensor, audio thread priority and mDNS fixes, so
+  nothing in this base is cherry-picked any more. The fork on 0.14.0 is on branch
   `odysseus-on-0.14.0`.
-- Later upstream fixes taken on top (`git cherry-pick -x`; the next rebase onto a commit that
-  has them drops `eb229b4` by itself and needs the other two dropped by hand, since they were
-  ported): `eb229b4` (light sensor kept an old value), `ad06a64` (audio threads at audio
-  priority; the read loop is the fork's), `accacb3` (mDNS retries and re-advertises on a UUID
-  change; the Bluetooth proxy keeps its short node name, Sendspin keeps the Lock mode check).
-- Package `com.msp1974.vacompanion.odysseus`, version `0.14.0+odysseus.N`, set once as
+- Package `com.msp1974.vacompanion.odysseus`, version `0.14.1+odysseus.N`, set once as
   `odysseusVersionName` in `app/build.gradle.kts`. `versionCode` is worked out from it
   (`major*10^7 + minor*10^5 + patch*10^3 + N`, e.g. 1400016), so bumping `N` for a release (or
   rebasing onto a newer upstream) is all it takes for it to go up; adb refuses downgrades.
@@ -87,11 +85,11 @@ upstream's crash reports.
 See [docs/odysseus/build.md](docs/odysseus/build.md) (toolchain without root, signing,
 installing over adb).
 
-## Rebasing on a new upstream release
+## Taking a new upstream release
 
 ```bash
 git fetch upstream
-git rebase --onto <new upstream commit> 5b42d23 odysseus
+git merge upstream/dev   # the fork has merge commits, so merge rather than rebase; bump odysseusVersionName to <upstream>+odysseus.1
 git grep -n "firebase\|crashlytics\|mlkit\|gms" -- '*.kts' '*.toml' '*.kt' '*.xml'   # must be empty except "Odysseus fork" comments
 ./gradlew assembleRelease
 python3 scripts/odysseus/check_apk_privacy.py app/build/outputs/apk/release/*.apk

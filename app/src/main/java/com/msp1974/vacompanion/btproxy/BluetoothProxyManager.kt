@@ -202,7 +202,7 @@ class BluetoothProxyManager(
     // --- Identity ---
 
     private fun buildIdentity(): ProxyIdentity {
-        val suffix = config.uuid.filter { it.isLetterOrDigit() }.lowercase().take(8)
+        // val suffix = config.uuid.filter { it.isLetterOrDigit() }.lowercase().take(8)
         // Home Assistant has no way to read this device's real Bluetooth address (Android hides
         // it), so derive a stable, locally administered one from the app's UUID. It is only used
         // to identify this proxy in Home Assistant.

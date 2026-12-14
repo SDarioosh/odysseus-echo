@@ -41,6 +41,23 @@ fun rememberPlayerState(roomId: String?, sendspin: SendspinNowPlaying? = null): 
     return mergeSendspinArtwork(state, if (own) sendspin else null)
 }
 
+/**
+ * The live state of the one speaker [entityId] (MusicBackend.speaker: its own volume and mute,
+ * not its group's) while composed; null before the first state or without a backend.
+ */
+@Composable
+fun rememberSpeakerState(entityId: String): PlayerState? {
+    val backend = MusicRepository.backend
+    val state by produceState<PlayerState?>(null, entityId, backend) {
+        value = null
+        if (backend == null) return@produceState
+        backend.speaker(entityId)
+            .catch { e -> Timber.d("Music: speaker %s: %s", entityId, e.message) }
+            .collect { value = it }
+    }
+    return state
+}
+
 /** [state] with Sendspin's pushed artwork when it has none and Sendspin is playing a track. Pure. */
 fun mergeSendspinArtwork(state: PlayerState?, sendspin: SendspinNowPlaying?): PlayerState? {
     if (state == null || sendspin == null || state.artwork != null) return state

@@ -23,6 +23,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -239,7 +241,32 @@ class HaMusicBackend(
         }
     }
 
-    override fun player(entityId: String): Flow<PlayerState> =
+    /**
+     * [entityId]'s state, live. For a group (an MA group player, or a sync group's leader) the
+     * group's players are watched too, and it shows muted only while they all are
+     * (HaMusicJson.groupPlayerState): the watch follows the group as players join and leave.
+     */
+    override fun player(entityId: String): Flow<PlayerState> = flow {
+        var ids = setOf(entityId)
+        while (true) {
+            var regroup: Set<String>? = null
+            ha.watch(ids).transformWhile { map ->
+                val own = map[entityId] ?: return@transformWhile true
+                val want = setOf(entityId) + HaMusicJson.groupOf(own)
+                if (want != ids) {
+                    regroup = want
+                    false
+                } else {
+                    emit(HaMusicJson.groupPlayerState(own, map, clock()))
+                    true
+                }
+            }.collect { emit(it) }
+            ids = regroup ?: break
+        }
+    }.distinctUntilChanged()
+
+    /** [entityId]'s own state, live (a group's mute as HA reports it for that one player). */
+    override fun speaker(entityId: String): Flow<PlayerState> =
         ha.watch(setOf(entityId))
             .mapNotNull { it[entityId] }
             .map { HaMusicJson.playerState(it, clock()) }
@@ -257,6 +284,24 @@ class HaMusicBackend(
             throw e
         }
         return HaMusicJson.parseQueue(response, entityId, imageUrl)
+    }
+
+    /**
+     * [limit] items of [entityId]'s queue from [offset]; null for a room without an MA queue, and
+     * when this Home Assistant can't list queue items (get_queue without limit and offset).
+     */
+    override suspend fun queueItems(entityId: String, offset: Int, limit: Int): QueuePage? {
+        if (!isMa(entityId)) return null
+        val c = HaMusicJson.queueItemsCall(entityId, offset, limit)
+        val response = try {
+            ha.call(c.domain, c.service, c.data, returnResponse = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (HaMusicJson.isNoQueue(e) || HaMusicJson.isNoQueueItems(e)) return null
+            throw e
+        }
+        return HaMusicJson.parseQueuePage(response, entityId, offset, imageUrl)
     }
 
     /** MA's config entry id, from the rooms template (run once if it hasn't run yet). */
@@ -327,7 +372,46 @@ class HaMusicBackend(
 
     override suspend fun control(roomId: String, control: Control, value: Any?) {
         guard()
+        if (control == Control.MUTE) {
+            mute(roomId, value as? Boolean ?: throw IllegalArgumentException("MUTE: bad value $value"))
+            return
+        }
         run(HaMusicJson.controlCall(roomId, control, value))
+    }
+
+    /**
+     * Mutes or unmutes [roomId]; a group (HaMusicJson.groupOf) as a whole: each of its players
+     * that is on and takes mute, one call each (Music Assistant mutes only the leader of a sync
+     * group, and an MA group player's own mute isn't what HA shows). Every player is tried; the
+     * first failure is thrown after.
+     */
+    private suspend fun mute(roomId: String, muted: Boolean) {
+        val head = ha.statesOf(setOf(roomId))[roomId]
+        val group = head?.let(HaMusicJson::groupOf).orEmpty()
+        val calls = if (head == null) {
+            listOf(HaMusicJson.controlCall(roomId, Control.MUTE, muted))
+        } else {
+            val members = if (group.isEmpty()) emptyMap() else ha.statesOf(group.toSet())
+            HaMusicJson.muteCalls(head, members + (roomId to head), muted)
+        }
+        var failed: Exception? = null
+        for (c in calls) {
+            try {
+                run(c)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w("Music: mute %s failed: %s", c.data["entity_id"], e.message)
+                if (failed == null) failed = e
+            }
+        }
+        failed?.let { throw it }
+    }
+
+    /** VOLUME or MUTE of [entityId] alone, never its group's other players. */
+    override suspend fun speakerControl(entityId: String, control: Control, value: Any?) {
+        guard()
+        run(HaMusicJson.controlCall(entityId, control, value))
     }
 
     override suspend fun transfer(fromRoomId: String, toRoomId: String) {

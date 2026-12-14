@@ -14,8 +14,9 @@ Assistant is signed in and Music Assistant has at least one player.
 - **A rail of tabs** on the left (icon and a short label); tap one to switch. The tab chosen is
   kept until the app restarts. Default: **Playing**.
 - **Playing** (now playing): the selected room's player: big artwork, title, artist, progress,
-  previous / play-pause / next, shuffle, repeat and volume; what plays now and next and "N in the
-  queue"; a room chip to switch rooms. This device's own room may use the artwork Music Assistant
+  previous / play-pause / next, shuffle, repeat and volume (with a speakers menu: each grouped
+  player's volume, add or remove a speaker); what plays now and next and "N songs up next", a tap
+  opens the queue; a room chip to switch rooms. This device's own room may use the artwork Music Assistant
   pushes over Sendspin.
 - **Rooms**: every Music Assistant room, and Home Assistant's other media players (Cast, Sonos, TVs…)
   while they are on, with what it plays and a volume control, this device first, marked "This
@@ -69,11 +70,15 @@ is reachable over Tailscale where MA's LAN address isn't. Code: `app/src/main/ja
 |---|---|
 | `rooms` | the rooms template (`HaMusicJson.ROOMS_TEMPLATE`, fixed text, no user input: every `media_player`, with `ma` = in `integration_entities('music_assistant')` and not `device_class: tv`, and `vaca` = in `integration_entities('vaca')` with its device's name) at once, every minute and when a player appears or goes away (at most every 10 s); between runs `HaApi.watch()` on every media player the template returned (listed or not) for state, names, availability and group members. Which are listed: `RoomListing` (below) |
 | `player(id)` | `watch()` attributes: title, artist, album, duration, position (+ `media_position_updated_at`), shuffle, repeat, volume, mute, `entity_picture_local` ?: `entity_picture` (a HA path, loaded with `HaApi.bytes`), `supported_features` → `can` |
-| `queue(id)` | `music_assistant.get_queue` (return_response, keyed by entity id); "No active queue" → null; a room that isn't MA's → null, nothing asked |
+| `player(id)` for a group | an MA group player (its members minus itself) or a sync leader (`group_members` longer than one, itself first) also watches its members: `muted` is true when every member that is on and takes mute is muted (`HaMusicJson.groupPlayerState`), since MA never sets the group player's own mute. The watch follows members joining and leaving. `PlayerState.contentId` is `media_content_id` (MA's uri) |
+| `speaker(id)` | one player's own `watch()` state, never a group's (the speakers menu) |
+| `queue(id)` | `music_assistant.get_queue` (return_response, keyed by entity id); "No active queue" → null; a room that isn't MA's → null, nothing asked. `currentIndex` = `current_index` |
+| `queueItems(id, offset, limit)` | `music_assistant.get_queue` with `limit` (1..500) and `offset` (from the queue's start): `queue_items` as `QueuePage`. Home Assistant before the queue items option rejects the keys ("extra keys not allowed") → null; a room that isn't MA's → null |
 | `library` | `music_assistant.get_library` `{config_entry_id, media_type, order_by, favorite, offset, limit}`; `favorite` is sent only when true (MA reads `false` as "not favourites"); `hasMore` while a full page came back |
 | `search` | `music_assistant.search` `{config_entry_id, name, media_type: [...], limit}`; blank text asks nothing |
 | `play` | `music_assistant.play_media` `{entity_id, media_id: uri, media_type, enqueue: play/next/add/replace, radio_mode}` |
-| `control` | `media_player.media_play` / `media_pause` / `media_next_track` / `media_previous_track` / `media_seek` / `shuffle_set` / `repeat_set` / `volume_set` / `volume_mute`; `GROUP` = `join` |
+| `control` | `media_player.media_play` / `media_pause` / `media_next_track` / `media_previous_track` / `media_seek` / `shuffle_set` / `repeat_set` / `volume_set` / `volume_mute`; `GROUP` = `join`. `MUTE` on a group (above) is sent to each member that is on and takes mute, from fresh `statesOf` (`HaMusicJson.muteCalls`); one failure doesn't stop the rest, the first is thrown after |
+| `speakerControl(id, …)` | the same calls on that one player, never spread over a group (the speakers menu) |
 | `transfer` | `music_assistant.transfer_queue` target = to, `source_player` = from, `auto_play: true` (same room: nothing) |
 | `live` (`HaMusicBackend` only) | the listed rooms' HA state text, `PlayerState` and last update, from the same watch: the clock's other speakers |
 | `group` / `ungroup` | `media_player.join` (`group_members`, the leader left out) / `media_player.unjoin` |
@@ -204,7 +209,22 @@ Code: `app/src/main/java/com/msp1974/vacompanion/odysseus/home/music/`.
   <room>" (`MusicActions.transfer`) when another available MA room plays (not a group containing
   this one) and this room is an available MA room.
 - **Queue**: `MusicActions.queue` again when the room or the track changes: "Next: <title> —
-  <artist>", "N in the queue". Hidden when the room has no queue (always for a non-MA room).
+  <artist>", "N songs up next ›". Hidden when the room has no queue (always for a non-MA room).
+  MA can answer with the queue a moment before it moves on (its next item is the track now
+  playing): then "Next" is hidden and the queue is asked again after 0.5, 1, 2 and 4 s
+  (`QueueRules.behind`, `RETRY_MS`). A tap on the queue lines opens the queue view.
+- **Queue view** (`QueueView.kt`, `QueueRules`): "Up next in <room>", the songs after the one
+  playing, 50 at a time from `MusicActions.queueItems`, the next page when the end is near. The
+  playing item is found by uri (`contentId`), else by title, and left out. Older Home Assistant
+  without the queue items option: "Update Home Assistant to see the whole queue". No tap to play
+  (Home Assistant has no stable call for it yet).
+- **Speakers** (`SpeakersMenu.kt`, `SpeakersRules`): an MA room's volume row has a speakers
+  button. Its menu lists the group's players (a group player's members, or the sync leader and
+  its members; the room alone otherwise), each with its own volume bar
+  (`MusicActions.speakerControl`), and a remove button for sync members
+  (`MusicActions.removeSpeaker` = unjoin; never for a group player's own members, which MA would
+  ungroup as a whole). "Add a speaker" lists the other available MA players that can group and
+  aren't group players (`MusicActions.addSpeaker` = join to the lead).
 - **Room chip**: "<room> · This Echo ▾" ("This Echo?" when guessed from the area). A tap opens a
   vertical list, this device first; a pick calls `MusicActions.select`.
 
@@ -300,6 +320,8 @@ with text 1.3× (1.6× from 1500×900 dp).
 | `odysseus/home/music/MusicPage.kt` | the page: rail, tab content, message line, idle exemption, `LocalHomePageContext` |
 | `odysseus/home/music/MusicTabs.kt` | `MusicTab`, the registry `MusicTabs.all`, the selected tab |
 | `odysseus/home/music/NowPlayingTab.kt`, `RoomsTab.kt` | the two tabs; their pure rules in `NowPlayingRules.kt`, `RoomsRules.kt` |
+| `odysseus/home/music/QueueView.kt`, `QueueRules.kt` | the queue view and the up next rules (stale queue, paging, which item plays) |
+| `odysseus/home/music/SpeakersMenu.kt`, `SpeakersRules.kt` | the speakers menu: each player's volume, add and remove |
 | `odysseus/home/music/LibraryTab.kt`, `SearchTab.kt`, `LibrarySections.kt`, `LibraryRules.kt` | Library and Search tabs, their sections, paging, grid and search rules |
 | `odysseus/home/music/PlayMenu.kt` | the play menu and its rules |
 | `odysseus/home/music/MediaItemRow.kt` | item rows and cards, top-bar chips, the artist/album detail view |
@@ -318,8 +340,10 @@ with text 1.3× (1.6× from 1500×900 dp).
 | `odysseus/home/clock/ClockStyle.kt` (`nowPlayingFrom`), `ClockElements.kt`, `ClockStyleSettingsSection.kt`, `odysseus/home/ClockPage.kt` | the clock's music source ([home-screen.md](home-screen.md)) |
 | `odysseus/home/players/` | music on other speakers, a view over this list (`HaMusicBackend.rooms` / `.live`) ([home-screen.md](home-screen.md#music-on-other-speakers)) |
 | `app/src/test/resources/odysseus/music/rooms_template_all.json` | a fictional rooms-template answer with MA and other media players |
+| `app/src/test/resources/odysseus/music/queue_items.json` | a fictional `get_queue` answer with `queue_items` |
+| `app/src/test/.../odysseus/music/FakeMusicAssistant.kt` | a small MA on `FakeHaApi` (mute, volume, join, unjoin) for `GroupSpeakersTest` |
 
-Tests by name: backend `SelfPlayerTest`, `RoomListingTest`, `HaMusicJsonTest`, `HaMusicBackendTest`, `HaMusicDetailTest`, `RoomChoiceTest`, `MusicRepositoryTest`; player `PlayerStateTest`, `SendspinPlayerStateTest`, `PlayerHelpersTest`; page `MusicTabsTest`, `MusicActionsTest`, `NowPlayingRulesTest`, `RoomsRulesTest`, `LibraryRulesTest`, `LibraryDetailKeyTest`, `PlayMenuTest`, `MusicImagesTest`, `MusicLayoutTest`, `MusicProbeScheduleTest`, `MusicPageLiveTest`, `HomeNavigatorTest`; clock `ClockNowPlayingTest`, `ClockStyleTest`; screenshots `PlayerShotsTest`, `LibraryShotsTest`, `SearchShotsTest`, `MusicPageShotsTest`, `MusicTabletShotsTest`, `ClockMusicShotsTest`.
+Tests by name: backend `SelfPlayerTest`, `RoomListingTest`, `HaMusicJsonTest`, `HaMusicBackendTest`, `HaMusicDetailTest`, `RoomChoiceTest`, `MusicRepositoryTest`, `GroupSpeakersTest`; player `PlayerStateTest`, `SendspinPlayerStateTest`, `PlayerHelpersTest`; page `MusicTabsTest`, `MusicActionsTest`, `NowPlayingRulesTest`, `QueueRulesTest`, `SpeakersRulesTest`, `RoomsRulesTest`, `LibraryRulesTest`, `LibraryDetailKeyTest`, `PlayMenuTest`, `MusicImagesTest`, `MusicLayoutTest`, `MusicProbeScheduleTest`, `MusicPageLiveTest`, `HomeNavigatorTest`; clock `ClockNowPlayingTest`, `ClockStyleTest`; screenshots `PlayerShotsTest`, `LibraryShotsTest`, `SearchShotsTest`, `MusicPageShotsTest`, `MusicTabletShotsTest`, `ClockMusicShotsTest`.
 
 ## Adding a tab
 

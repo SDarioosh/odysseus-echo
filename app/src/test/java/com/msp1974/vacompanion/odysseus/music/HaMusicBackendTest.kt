@@ -424,4 +424,25 @@ class HaMusicBackendTest {
         ha.answers["music_assistant.get_queue"] = { MusicFixtures.json("queue.json") }
         assertEquals(42, b.queue("media_player.kitchen_echo")!!.count)
     }
+
+    @Test
+    fun queueItemsPagesAndOlderHomeAssistant() = runBlocking {
+        val b = backend()
+        ha.answers["music_assistant.get_queue"] = { MusicFixtures.json("queue_items.json") }
+        val page = b.queueItems("media_player.kitchen_echo", 3, 50)!!
+        assertEquals(listOf("q-aaa", "q-bbb", "q-ccc"), page.items.map { it.id })
+        assertEquals(obj("""{"entity_id":"media_player.kitchen_echo","limit":50,"offset":3}"""), ha.calls.last().data)
+        assertTrue(ha.calls.last().returnResponse)
+        // A Home Assistant without limit and offset, and a room without a queue: no page.
+        ha.answers["music_assistant.get_queue"] = { throw HaException("extra keys not allowed @ data['limit']", 400) }
+        assertNull(b.queueItems("media_player.kitchen_echo", 0, 50))
+        ha.answers["music_assistant.get_queue"] = { throw HaException("No active queue found for media_player.kitchen_echo", 500) }
+        assertNull(b.queueItems("media_player.kitchen_echo", 0, 50))
+        ha.answers["music_assistant.get_queue"] = { throw HaException("Home Assistant error", 500) }
+        try {
+            b.queueItems("media_player.kitchen_echo", 0, 50)
+            fail("expected the error")
+        } catch (_: HaException) {
+        }
+    }
 }

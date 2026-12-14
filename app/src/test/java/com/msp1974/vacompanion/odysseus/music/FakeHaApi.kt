@@ -27,6 +27,9 @@ class FakeHaApi : HaApi {
     /** What watch() reports (filtered to the ids asked for, as subscribe_entities would). */
     val live = MutableStateFlow<Map<String, HaState>>(emptyMap())
 
+    /** Runs after each call is recorded (FakeMusicAssistant changes [live] here, as HA would). */
+    @Volatile var onCall: (Call) -> Unit = {}
+
     /** When false, watch() passes on every entity (to report entities it wasn't asked about). */
     @Volatile var filterWatch = true
 
@@ -36,11 +39,17 @@ class FakeHaApi : HaApi {
     }
 
     override suspend fun call(domain: String, service: String, data: JsonObject, returnResponse: Boolean): JsonElement? {
-        calls += Call(domain, service, data, returnResponse)
+        val call = Call(domain, service, data, returnResponse)
+        calls += call
+        onCall(call)
         return answers["$domain.$service"]?.invoke()
     }
 
     override suspend fun states(filter: (HaState) -> Boolean): List<HaState> = allStates.filter(filter)
+
+    /** [entityIds]' states: from [live] (as HA has them now), else from [allStates]. */
+    override suspend fun statesOf(entityIds: Set<String>): Map<String, HaState> =
+        (allStates.associateBy { it.entityId } + live.value).filterKeys { it in entityIds }
 
     override fun watch(entityIds: Set<String>): Flow<Map<String, HaState>> {
         watched += entityIds

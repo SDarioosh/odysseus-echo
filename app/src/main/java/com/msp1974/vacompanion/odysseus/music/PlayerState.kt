@@ -12,6 +12,9 @@ data class PlayerState(                                   // neutral; I3's UI ta
     val positionAtMs: Long, val shuffle: Boolean, val repeat: Repeat,
     val volume: Float?, val muted: Boolean, val can: Set<Control>,
     val rate: Double = 1.0,                                // playback speed (Sendspin's speed / 1000)
+    // Odysseus fork: what plays, as Music Assistant names it (HA's media_content_id, e.g.
+    // library://track/301); the queue rules match queue items on it (QueueRules).
+    val contentId: String? = null,
 ) {
     /** The position at [nowMs], advancing at [rate] while playing; within 0 and the duration. */
     fun positionNow(nowMs: Long): Double? {

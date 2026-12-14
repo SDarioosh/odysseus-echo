@@ -298,6 +298,78 @@ class HaMusicJsonTest {
         assertFalse(HaMusicJson.isNoQueue(Exception("timeout")))
     }
 
+    @Test
+    fun parsesTheQueueIndexAndItems() {
+        assertEquals(3, HaMusicJson.parseQueue(MusicFixtures.json("queue.json"), "media_player.kitchen_echo", hub)!!.currentIndex)
+        val page = HaMusicJson.parseQueuePage(MusicFixtures.json("queue_items.json"), "media_player.kitchen_echo", 3, hub)!!
+        assertEquals(42, page.total)
+        assertEquals(3, page.offset)
+        assertEquals(3, page.currentIndex)
+        // The nameless item is left out; a radio item keeps its stream title.
+        assertEquals(listOf("q-aaa", "q-bbb", "q-ccc"), page.items.map { it.id })
+        assertEquals("library://track/302", page.items[1].item.uri)
+        assertEquals("The Copper Lanterns", page.items[1].item.subtitle)
+        assertEquals("Morning Show", page.items[2].item.subtitle)
+        // An answer without queue_items: this Home Assistant can't list them.
+        assertNull(HaMusicJson.parseQueuePage(MusicFixtures.json("queue.json"), "media_player.kitchen_echo", 0, hub))
+        assertNull(HaMusicJson.parseQueuePage(null, "media_player.kitchen_echo", 0, hub))
+    }
+
+    @Test
+    fun queueItemsRequest() {
+        val c = HaMusicJson.queueItemsCall("media_player.kitchen_echo", 3, 50)
+        assertEquals("music_assistant" to "get_queue", c.domain to c.service)
+        assertEquals(obj("""{"entity_id":"media_player.kitchen_echo","limit":50,"offset":3}"""), c.data)
+        assertEquals(obj("""{"entity_id":"x","limit":500,"offset":0}"""), HaMusicJson.queueItemsCall("x", -4, 9_999).data)
+        assertTrue(HaMusicJson.isNoQueueItems(Exception("extra keys not allowed @ data['limit']")))
+        assertFalse(HaMusicJson.isNoQueueItems(Exception("extra keys not allowed @ data['radio_mode']")))
+        assertFalse(HaMusicJson.isNoQueueItems(Exception("timeout")))
+    }
+
+    // ---- groups ----
+
+    private fun player(id: String, type: String = "player", members: List<String> = emptyList(), muted: Boolean = false,
+                       state: String = "playing", features: Long = 524_288L or 8L or 4L) =
+        MusicFixtures.state(id, state, obj("""{"mass_player_type":"$type","is_volume_muted":$muted,"volume_level":0.5,
+            "supported_features":$features,"media_content_id":"library://track/9",
+            "group_members":[${members.joinToString(",") { "\"$it\"" }}]}"""))
+
+    @Test
+    fun whoAGroupIs() {
+        assertEquals(listOf("media_player.a", "media_player.b"),
+            HaMusicJson.groupOf(player("media_player.g", "group", listOf("media_player.a", "media_player.b"))))
+        // A sync group's leader stands for the group, itself first; a member and a lone player don't.
+        assertEquals(listOf("media_player.a", "media_player.b"),
+            HaMusicJson.groupOf(player("media_player.a", members = listOf("media_player.a", "media_player.b"))))
+        assertEquals(emptyList<String>(), HaMusicJson.groupOf(player("media_player.b", members = listOf("media_player.a", "media_player.b"))))
+        assertEquals(emptyList<String>(), HaMusicJson.groupOf(player("media_player.c")))
+        assertEquals(emptyList<String>(), HaMusicJson.groupOf(MusicFixtures.state("media_player.tv", "playing",
+            obj("""{"group_members":["media_player.tv","media_player.x"]}"""))))
+        assertEquals("library://track/9", HaMusicJson.playerState(player("media_player.c")).contentId)
+    }
+
+    @Test
+    fun aGroupIsMutedWhenItsPlayersAre() {
+        val g = player("media_player.g", "group", listOf("media_player.a", "media_player.b", "media_player.c"))
+        fun states(a: Boolean, b: Boolean, cState: String = "off") = listOf(
+            g, player("media_player.a", muted = a), player("media_player.b", muted = b),
+            player("media_player.c", state = cState),
+        ).associateBy { it.entityId }
+        assertTrue(HaMusicJson.groupPlayerState(g, states(a = true, b = true)).muted)
+        assertFalse(HaMusicJson.groupPlayerState(g, states(a = true, b = false)).muted)
+        // The off player doesn't count; once on, it does.
+        assertFalse(HaMusicJson.groupPlayerState(g, states(a = true, b = true, cState = "idle")).muted)
+        // The players' states not known yet: the group's own.
+        assertFalse(HaMusicJson.groupPlayerState(g, mapOf(g.entityId to g)).muted)
+        assertTrue(HaMusicJson.groupPlayerState(player("media_player.x", muted = true), emptyMap()).muted)
+
+        val calls = HaMusicJson.muteCalls(g, states(a = false, b = false), muted = true)
+        assertEquals(listOf("media_player.a", "media_player.b"), calls.map { it.data["entity_id"].toString().trim('"') })
+        assertTrue(calls.all { it.service == "volume_mute" && it.data["is_volume_muted"].toString() == "true" })
+        assertEquals(listOf("media_player.x"),
+            HaMusicJson.muteCalls(player("media_player.x"), emptyMap(), muted = false).map { it.data["entity_id"].toString().trim('"') })
+    }
+
     // ---- request data ----
 
     @Test

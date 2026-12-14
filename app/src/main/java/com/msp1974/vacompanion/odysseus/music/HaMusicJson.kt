@@ -252,8 +252,58 @@ object HaMusicJson {
             volume = a["volume_level"].num()?.toFloat()?.coerceIn(0f, 1f),
             muted = a["is_volume_muted"].bool() ?: false,
             can = if (!usable) emptySet() else FEATURES.filter { (bit, _) -> features and bit.toLong() != 0L }.map { it.second }.toSet(),
+            contentId = a["media_content_id"].str()?.takeIf { it.isNotBlank() },
         )
     }
+
+    // ---- groups (Odysseus fork: group mute, per-speaker volume) ----
+
+    private val NOT_ON = setOf("off", "standby", "unavailable", "unknown")
+
+    private fun takesMute(s: HaState): Boolean =
+        (s.attributes["supported_features"].num()?.toLong() ?: 0L) and F_VOLUME_MUTE.toLong() != 0L
+
+    /**
+     * The players [s] stands for as a group: an MA group player's members, or a sync group's
+     * players when [s] leads it (HA lists the leader first, itself included); empty for any other
+     * player (a lone one, a member of another's group, one that isn't Music Assistant's).
+     */
+    fun groupOf(s: HaState): List<String> {
+        if (!isMaPlayerState(s)) return emptyList()
+        val members = s.attributes["group_members"].strings().distinct()
+        return when {
+            s.attributes["mass_player_type"].str() == "group" -> members.filter { it != s.entityId }
+            members.size > 1 && members.first() == s.entityId -> members
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * The players of [head]'s group ([groupOf]) whose mute counts, as Music Assistant's group mute
+     * has it: those [states] shows on (not off, standby or unavailable) and taking mute.
+     */
+    fun muteTargets(head: HaState, states: Map<String, HaState>): List<String> =
+        groupOf(head).filter { id -> states[id]?.let { it.state !in NOT_ON && takesMute(it) } == true }
+
+    /**
+     * [head]'s state as the page shows it: for a group, muted only while every player of
+     * [muteTargets] is (Home Assistant reports a group player's own mute, which Music Assistant
+     * never sets: the group mute lives on its members). Otherwise, and while the members' states
+     * aren't known, [playerState] as it is.
+     */
+    fun groupPlayerState(head: HaState, states: Map<String, HaState>, nowMs: Long = head.lastUpdatedMs): PlayerState {
+        val own = playerState(head, nowMs)
+        val targets = muteTargets(head, states)
+        if (targets.isEmpty()) return own
+        return own.copy(muted = targets.all { states[it]?.attributes?.get("is_volume_muted").bool() == true })
+    }
+
+    /**
+     * The calls that mute or unmute [head]: each player of [muteTargets] on its own (one mute for
+     * the whole group, a sync group's leader included), or [head] itself when it isn't a group.
+     */
+    fun muteCalls(head: HaState, states: Map<String, HaState>, muted: Boolean): List<HaCall> =
+        muteTargets(head, states).ifEmpty { listOf(head.entityId) }.map { controlCall(it, Control.MUTE, muted) }
 
     // ---- items ----
 
@@ -367,6 +417,31 @@ object HaMusicJson {
     fun queueCall(entityId: String) =
         HaCall("music_assistant", "get_queue", buildJsonObject { put("entity_id", entityId) })
 
+    /** The most queue items one call asks for (HA's limit). */
+    const val QUEUE_PAGE_MAX = 500
+
+    /** get_queue with its items: [limit] from [offset] (from the queue's start). */
+    fun queueItemsCall(entityId: String, offset: Int, limit: Int) =
+        HaCall("music_assistant", "get_queue", buildJsonObject {
+            put("entity_id", entityId)
+            put("limit", limit.coerceIn(1, QUEUE_PAGE_MAX))
+            put("offset", offset.coerceAtLeast(0))
+        })
+
+    /** True for the error an older Home Assistant gives for get_queue's limit and offset. */
+    fun isNoQueueItems(e: Throwable): Boolean = e.message?.let {
+        it.contains("extra keys not allowed", ignoreCase = true) &&
+            (it.contains("limit") || it.contains("offset"))
+    } == true
+
+    private fun queueOf(response: JsonElement?, entityId: String): JsonObject? {
+        val all = response.obj() ?: return null
+        return (all[entityId] ?: all.values.singleOrNull()).obj()
+    }
+
+    private fun queueCount(q: JsonObject): Int =
+        ((q["items"] as? JsonPrimitive)?.intOrNull ?: q["items"].arr()?.size ?: 0).coerceAtLeast(0)
+
     /** True for the error HA gives when the player's source isn't an MA queue. */
     fun isNoQueue(e: Throwable): Boolean = e.message?.contains("No active queue", ignoreCase = true) == true
 
@@ -385,10 +460,29 @@ object HaMusicJson {
 
     /** The queue of [entityId] (the answer is keyed by entity id); null when there is none. */
     fun parseQueue(response: JsonElement?, entityId: String, image: (String) -> String?): QueueSummary? {
-        val all = response.obj() ?: return null
-        val q = (all[entityId] ?: all.values.singleOrNull()).obj() ?: return null
-        val count = (q["items"] as? JsonPrimitive)?.intOrNull ?: q["items"].arr()?.size ?: 0
-        return QueueSummary(queueItem(q["current_item"], image), queueItem(q["next_item"], image), count.coerceAtLeast(0))
+        val q = queueOf(response, entityId) ?: return null
+        return QueueSummary(
+            queueItem(q["current_item"], image), queueItem(q["next_item"], image), queueCount(q),
+            currentIndex = (q["current_index"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 },
+        )
+    }
+
+    /**
+     * A page of the queue's items ([queueItemsCall]); null when there is no queue, or the answer
+     * has no `queue_items` (a Home Assistant that can't list them). Items without a name are left
+     * out; one without a queue_item_id is keyed by its place.
+     */
+    fun parseQueuePage(response: JsonElement?, entityId: String, offset: Int, image: (String) -> String?): QueuePage? {
+        val q = queueOf(response, entityId) ?: return null
+        val raw = q["queue_items"].arr() ?: return null
+        val items = raw.mapIndexedNotNull { i, e ->
+            val item = queueItem(e, image) ?: return@mapIndexedNotNull null
+            QueueEntry(e.obj()?.get("queue_item_id").str() ?: "at:${offset + i}", item)
+        }
+        return QueuePage(
+            items, offset.coerceAtLeast(0), queueCount(q),
+            (q["current_index"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 },
+        )
     }
 
     // ---- actions ----

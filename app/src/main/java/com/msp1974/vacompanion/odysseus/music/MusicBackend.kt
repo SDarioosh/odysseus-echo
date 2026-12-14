@@ -21,7 +21,18 @@ data class Room(val entityId: String, val name: String, val area: String?,
                 // work); false for any other media player (its own transport and volume only).
                 val musicAssistant: Boolean = true)
 
-data class QueueSummary(val current: MediaItem?, val next: MediaItem?, val count: Int)
+data class QueueSummary(val current: MediaItem?, val next: MediaItem?, val count: Int,
+                        // Odysseus fork: the current item's place in the queue (0-based), when known.
+                        val currentIndex: Int? = null)
+
+/** Odysseus fork: one queue item; [id] is MA's queue_item_id (unique in the queue). */
+data class QueueEntry(val id: String, val item: MediaItem)
+
+/**
+ * Odysseus fork: a page of a queue's items, [offset] counted from the queue's start; [total] its
+ * length and [currentIndex] the current item's place, as Music Assistant says.
+ */
+data class QueuePage(val items: List<QueueEntry>, val offset: Int, val total: Int, val currentIndex: Int?)
 data class LibraryPage(val items: List<MediaItem>, val offset: Int, val hasMore: Boolean)
 enum class LibraryOrder { NAME, RECENT, ADDED, MOST_PLAYED, RANDOM }
 
@@ -45,6 +56,24 @@ interface MusicBackend {
      * the play menu for the item itself).
      */
     suspend fun detail(item: MediaItem): MediaDetail = MediaDetail()
+
+    /**
+     * Odysseus fork additions (per-speaker volume, docs/odysseus/music.md "Speakers"): one
+     * speaker's own state and controls, never the group's. [player] of a group (an MA group player
+     * or a sync group's leader) shows and mutes the group as a whole; these act on that one player.
+     * Defaults: the same as [player] and [control].
+     */
+    fun speaker(entityId: String): Flow<PlayerState> = player(entityId)
+
+    /** VOLUME or MUTE of [entityId] alone (throws MusicLocked while Lock mode is on). */
+    suspend fun speakerControl(entityId: String, control: Control, value: Any?) = control(entityId, control, value)
+
+    /**
+     * Odysseus fork addition (the queue view): [limit] items of [entityId]'s queue from [offset]
+     * (counted from the queue's start). Null when the room has no Music Assistant queue, or Home
+     * Assistant can't list queue items (the default).
+     */
+    suspend fun queueItems(entityId: String, offset: Int, limit: Int = 50): QueuePage? = null
 }
 
 /** Thrown by every play / control / transfer / group call while Lock mode is on (odysseus/lock/). */

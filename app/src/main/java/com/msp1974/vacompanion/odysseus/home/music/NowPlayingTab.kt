@@ -5,7 +5,9 @@ package com.msp1974.vacompanion.odysseus.home.music
 // progress, transport, shuffle/repeat, volume and the queue on the right (one column on a narrow
 // or portrait screen). Only the controls the player takes are shown. This device's room falls back
 // to Sendspin's own state while Music Assistant's has no track. Nothing here scrolls or drags
-// horizontally. The rules are in NowPlayingRules (pure, tested).
+// horizontally. The rules are in NowPlayingRules (pure, tested). The queue lines open the queue
+// view (QueueView.kt, QueueRules); the button beside the volume opens the speakers menu
+// (SpeakersMenu.kt, SpeakersRules).
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
@@ -47,6 +49,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,11 +115,22 @@ fun NowPlayingTab(modifier: Modifier = Modifier, compact: Boolean = false) {
         { control, value -> roomId?.let { MusicActions.control(it, control, value) } }
     }
 
-    // The queue summary, asked for again when the room or the track changes.
+    // The queue summary, asked for again when the room or the track changes, and again a few
+    // times while Music Assistant's queue is still behind the player (QueueRules.behind).
     var queue by remember(roomId) { mutableStateOf<QueueSummary?>(null) }
     val queueKey = NowPlayingRules.queueKey(roomId, state)
+    val latest by rememberUpdatedState(state)
     LaunchedEffect(queueKey) {
-        queue = if (roomId == null || view is NowPlayingView.Nothing) null else MusicActions.queue(roomId)
+        if (roomId == null || view is NowPlayingView.Nothing) {
+            queue = null
+            return@LaunchedEffect
+        }
+        queue = MusicActions.queue(roomId)
+        for (wait in QueueRules.RETRY_MS) {
+            if (!QueueRules.behind(queue, latest)) break
+            delay(wait)
+            queue = MusicActions.queue(roomId)
+        }
     }
 
     BoxWithConstraints(modifier.padding(PAD)) {
@@ -208,14 +222,34 @@ private fun Details(
     }
     Spacer(Modifier.height(6.dp))
     Controls(st, onControl, s)
-    VolumeBar(st, onControl, Modifier.fillMaxWidth(), iconSize = (24 * s).dp)
-    if (NowPlayingRules.showQueue(queue)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        VolumeBar(st, onControl, Modifier.weight(1f), iconSize = (24 * s).dp)
+        // Each speaker's own volume, and adding speakers (Music Assistant rooms only).
+        if (view is NowPlayingView.Ma) SpeakersButton(roomId, st, iconSize = (24 * s).dp)
+    }
+    // The next line leaves out a next item that is the song playing (the queue still behind).
+    val shown = QueueRules.shown(queue, st)
+    if (NowPlayingRules.showQueue(shown)) {
+        var open by remember(roomId) { mutableStateOf(false) }
+        val canOpen = view is NowPlayingView.Ma && roomId != null
         Spacer(Modifier.height(4.dp))
-        NowPlayingRules.nextLine(queue)?.let {
-            Text(it, fontSize = (15 * s).sp, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(
+            Modifier.fillMaxWidth()
+                .then(if (canOpen) Modifier.clickable(onClickLabel = "Show the queue") { open = true } else Modifier)
+                .padding(vertical = 4.dp),
+        ) {
+            NowPlayingRules.nextLine(shown)?.let {
+                Text(it, fontSize = (15 * s).sp, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            NowPlayingRules.countLine(shown)?.let {
+                Text(
+                    if (canOpen) "$it  ›" else it, fontSize = (14 * s).sp,
+                    color = if (canOpen) colors.primary else colors.onSurfaceVariant, maxLines = 1,
+                )
+            }
         }
-        NowPlayingRules.countLine(queue)?.let {
-            Text(it, fontSize = (14 * s).sp, color = colors.onSurfaceVariant, maxLines = 1)
+        if (open && roomId != null) {
+            QueueDialog(roomId, NowPlayingRules.roomName(roomId, MusicRepository.rooms), queue, st) { open = false }
         }
     }
 }

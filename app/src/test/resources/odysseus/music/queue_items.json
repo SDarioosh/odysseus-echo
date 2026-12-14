@@ -1,0 +1,22 @@
+{"media_player.kitchen_echo": {
+  "queue_id": "Zk3vQ-fictional-client-id", "active": true, "name": "Kitchen Echo", "items": 42,
+  "shuffle_enabled": false, "repeat_mode": "off", "current_index": 3, "elapsed_time": 61.5,
+  "current_item": {"queue_item_id": "q-aaa", "name": "The Copper Lanterns - Lantern Song", "duration": 214,
+    "media_item": {"media_type": "track", "uri": "library://track/301", "name": "Lantern Song", "image": "http://192.168.1.20:8095/imageproxy/t301",
+                   "artists": [{"media_type": "artist", "uri": "library://artist/7", "name": "The Copper Lanterns"}]},
+    "stream_title": null},
+  "next_item": {"queue_item_id": "q-bbb", "name": "The Copper Lanterns - Tidewater", "duration": 198,
+    "media_item": {"media_type": "track", "uri": "library://track/302", "name": "Tidewater",
+                   "artists": [{"media_type": "artist", "uri": "library://artist/7", "name": "The Copper Lanterns"}]},
+    "stream_title": null},
+  "queue_items": [
+    {"queue_item_id": "q-aaa", "name": "The Copper Lanterns - Lantern Song", "duration": 214,
+     "media_item": {"media_type": "track", "uri": "library://track/301", "name": "Lantern Song", "image": "http://192.168.1.20:8095/imageproxy/t301",
+                    "artists": [{"media_type": "artist", "uri": "library://artist/7", "name": "The Copper Lanterns"}]}},
+    {"queue_item_id": "q-bbb", "name": "The Copper Lanterns - Tidewater", "duration": 198,
+     "media_item": {"media_type": "track", "uri": "library://track/302", "name": "Tidewater",
+                    "artists": [{"media_type": "artist", "uri": "library://artist/7", "name": "The Copper Lanterns"}]}},
+    {"queue_item_id": "q-ccc", "name": "Harbour FM", "duration": 0, "media_item": null, "stream_title": "Morning Show"},
+    {"queue_item_id": "q-ddd", "name": "", "duration": 0, "media_item": null}
+  ]
+}}

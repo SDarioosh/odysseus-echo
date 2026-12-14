@@ -14,6 +14,7 @@ import com.msp1974.vacompanion.odysseus.music.Control
 import com.msp1974.vacompanion.odysseus.music.MusicBackend
 import com.msp1974.vacompanion.odysseus.music.MusicLocked
 import com.msp1974.vacompanion.odysseus.music.MusicRepository
+import com.msp1974.vacompanion.odysseus.music.QueuePage
 import com.msp1974.vacompanion.odysseus.music.QueueSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -96,6 +97,18 @@ object MusicActions {
     fun control(roomId: String, control: Control, value: Any? = null): Job? =
         run(controlLabel(control)) { it.control(roomId, control, value) }
 
+    /** VOLUME or MUTE of the one speaker [entityId] (the speakers menu), never its whole group. */
+    fun speakerControl(entityId: String, control: Control, value: Any? = null): Job? =
+        run(controlLabel(control)) { it.speakerControl(entityId, control, value) }
+
+    /** Adds [entityId] to what plays in [leadId]'s group (the speakers menu's "Add"). */
+    fun addSpeaker(leadId: String, entityId: String): Job? =
+        run("Add speaker") { it.group(leadId, listOf(entityId)) }
+
+    /** Takes [entityId] out of its group (the speakers menu). */
+    fun removeSpeaker(entityId: String): Job? =
+        run("Remove speaker") { it.ungroup(entityId) }
+
     /** Moves what plays in [fromRoomId] to [toRoomId] ("Move here"). */
     fun transfer(fromRoomId: String, toRoomId: String): Job? =
         run("Move") { it.transfer(fromRoomId, toRoomId) }
@@ -122,6 +135,16 @@ object MusicActions {
             Timber.d("Music: queue of %s failed: %s", roomId, e.message)
             null
         }
+    }
+
+    /**
+     * [limit] items of [roomId]'s queue from [offset] (the queue view). Null when the room has no
+     * queue or Home Assistant can't list its items; throws when the call fails (the view offers
+     * to try again).
+     */
+    suspend fun queueItems(roomId: String, offset: Int, limit: Int = QueueRules.PAGE): QueuePage? {
+        val backend = MusicRepository.backend ?: throw IOException("no backend")
+        return backend.queueItems(roomId, offset, limit)
     }
 
     private fun controlLabel(control: Control): String = when (control) {
